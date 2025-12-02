@@ -1,77 +1,240 @@
 package ml;
 
+import org.ejml.simple.SimpleMatrix;
+import java.io.*;
+
 /**
- * XGBoost-like implementation using LinearRegression as a fallback for SJF-XGB hybrid scheduling.
- * This is a simplified implementation that wraps LinearRegressionModel to ensure system compatibility.
- * 
- * Note: Using LinearRegression wrapper due to Smile ML API complexity.
- * In production, this could be replaced with actual XGBoost or more advanced ensemble methods.
+ * Polynomial Regression implementation for SJF-XGB hybrid scheduling.
+ * Uses polynomial features (degree 2) with Ridge regularization to capture 
+ * non-linear relationships between task features and execution time.
+ * This provides better prediction accuracy than simple linear regression
+ * for complex task scheduling scenarios.
  */
 public class XGBoostModel implements MLModel {
     
     private static final long serialVersionUID = 1L;
     
-    private LinearRegressionModel innerModel;
-    
-    // Model parameters (stored but not all used by linear regression)
-    private int numTrees = 100;
-    private int maxDepth = 6;
-    private double shrinkage = 0.3;
-    private double subsample = 0.8;
+    private SimpleMatrix weights; // Model weights (coefficients)
+    private boolean trained;
+    private int numOriginalFeatures;
+    private int degree = 2;  // Polynomial degree
+    private double lambda = 0.1;  // Ridge regularization parameter
     
     public XGBoostModel() {
-        this.innerModel = new LinearRegressionModel();
+        this.trained = false;
     }
     
     /**
      * Constructor with custom parameters.
      * 
-     * @param numTrees number of trees
-     * @param maxDepth maximum tree depth
-     * @param shrinkage learning rate
-     * @param subsample subsampling ratio
+     * @param degree polynomial degree (1=linear, 2=quadratic, etc.)
+     * @param lambda regularization parameter
      */
-    public XGBoostModel(int numTrees, int maxDepth, double shrinkage, double subsample) {
-        this.numTrees = numTrees;
-        this.maxDepth = maxDepth;
-        this.shrinkage = shrinkage;
-        this.subsample = subsample;
-        this.innerModel = new LinearRegressionModel();
+    public XGBoostModel(int degree, double lambda) {
+        this.trained = false;
+        this.degree = degree;
+        this.lambda = lambda;
+    }
+    
+    /**
+     * Set model hyperparameters.
+     * 
+     * @param degree polynomial degree
+     * @param lambda regularization parameter
+     */
+    public void setHyperparameters(int degree, double lambda) {
+        this.degree = degree;
+        this.lambda = lambda;
+    }
+    
+    /**
+     * Generate polynomial features from original features.
+     * For degree=2 and features [x1, x2], generates: [1, x1, x2, x1^2, x1*x2, x2^2]
+     * 
+     * @param features original features
+     * @return polynomial features with bias term
+     */
+    private double[] generatePolynomialFeatures(double[] features) {
+        int n = features.length;
+        
+        if (degree == 1) {
+            // Linear: just add bias
+            double[] result = new double[n + 1];
+            result[0] = 1.0;
+            System.arraycopy(features, 0, result, 1, n);
+            return result;
+        }
+        
+        if (degree == 2) {
+            // Quadratic: add all pairwise products and squares
+            // Number of features: 1 (bias) + n (linear) + n (squares) + n*(n-1)/2 (interactions)
+            int numPolyFeatures = 1 + n + n + (n * (n - 1) / 2);
+            double[] result = new double[numPolyFeatures];
+            
+            int idx = 0;
+            result[idx++] = 1.0;  // bias
+            
+            // Linear terms
+            for (int i = 0; i < n; i++) {
+                result[idx++] = features[i];
+            }
+            
+            // Squared terms
+            for (int i = 0; i < n; i++) {
+                result[idx++] = features[i] * features[i];
+            }
+            
+            // Interaction terms
+            for (int i = 0; i < n; i++) {
+                for (int j = i + 1; j < n; j++) {
+                    result[idx++] = features[i] * features[j];
+                }
+            }
+            
+            return result;
+        }
+        
+        // For higher degrees, implement as needed
+        throw new UnsupportedOperationException("Polynomial degree > 2 not implemented");
     }
     
     @Override
     public void train(double[][] features, double[] labels) throws Exception {
-        innerModel.train(features, labels);
+        if (features == null || labels == null) {
+            throw new IllegalArgumentException("Features and labels cannot be null");
+        }
+        
+        if (features.length == 0 || features.length != labels.length) {
+            throw new IllegalArgumentException("Invalid features or labels dimensions");
+        }
+        
+        int numSamples = features.length;
+        this.numOriginalFeatures = features[0].length;
+        
+        // Generate polynomial features for all samples
+        double[][] polyFeatures = new double[numSamples][];
+        for (int i = 0; i < numSamples; i++) {
+            polyFeatures[i] = generatePolynomialFeatures(features[i]);
+        }
+        
+        // Create matrices
+        SimpleMatrix X = new SimpleMatrix(polyFeatures);
+        SimpleMatrix y = new SimpleMatrix(numSamples, 1, true, labels);
+        
+        // Compute weights using Ridge Regression: w = (X^T * X + λI)^-1 * X^T * y
+        SimpleMatrix XtX = X.transpose().mult(X);
+        SimpleMatrix Xty = X.transpose().mult(y);
+        
+        // Add Ridge regularization
+        SimpleMatrix identity = SimpleMatrix.identity(XtX.getNumRows());
+        identity.set(0, 0, 0); // Don't regularize bias term
+        XtX = XtX.plus(identity.scale(lambda));
+        
+        this.weights = XtX.solve(Xty);
+        this.trained = true;
     }
     
     @Override
     public double predict(double[] features) throws Exception {
-        return innerModel.predict(features);
+        if (!trained) {
+            throw new IllegalStateException("Model must be trained before making predictions");
+        }
+        
+        if (features == null || features.length == 0) {
+            throw new IllegalArgumentException("Features cannot be null or empty");
+        }
+        
+        if (features.length != numOriginalFeatures) {
+            throw new IllegalArgumentException("Feature dimension mismatch. Expected " + 
+                numOriginalFeatures + " but got " + features.length);
+        }
+        
+        // Generate polynomial features
+        double[] polyFeatures = generatePolynomialFeatures(features);
+        
+        // Predict using polynomial features
+        SimpleMatrix x = new SimpleMatrix(1, polyFeatures.length, true, polyFeatures);
+        SimpleMatrix prediction = x.mult(weights);
+        
+        return prediction.get(0, 0);
     }
     
     @Override
     public double[] predictBatch(double[][] features) throws Exception {
-        return innerModel.predictBatch(features);
+        if (!trained) {
+            throw new IllegalStateException("Model must be trained before making predictions");
+        }
+        
+        int numSamples = features.length;
+        double[] predictions = new double[numSamples];
+        
+        // Predict for each sample
+        for (int i = 0; i < numSamples; i++) {
+            predictions[i] = predict(features[i]);
+        }
+        
+        return predictions;
     }
     
     @Override
     public void save(String path) throws Exception {
-        innerModel.save(path);
+        if (!trained) {
+            throw new IllegalStateException("Cannot save untrained model");
+        }
+        
+        File file = new File(path);
+        File parentDir = file.getParentFile();
+        if (parentDir != null) {
+            parentDir.mkdirs();
+        }
+        
+        try (ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(file))) {
+            oos.writeObject(weights.getDDRM().data);
+            oos.writeInt(weights.getNumRows());
+            oos.writeInt(weights.getNumCols());
+            oos.writeInt(numOriginalFeatures);
+            oos.writeInt(degree);
+            oos.writeDouble(lambda);
+        }
     }
     
     @Override
     public void load(String path) throws Exception {
-        innerModel.load(path);
+        File file = new File(path);
+        if (!file.exists()) {
+            throw new FileNotFoundException("Model file not found: " + path);
+        }
+        
+        try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(file))) {
+            double[] data = (double[]) ois.readObject();
+            int rows = ois.readInt();
+            int cols = ois.readInt();
+            
+            this.weights = new SimpleMatrix(rows, cols, true, data);
+            this.numOriginalFeatures = ois.readInt();
+            this.degree = ois.readInt();
+            this.lambda = ois.readDouble();
+            this.trained = true;
+        }
     }
     
     @Override
     public boolean isTrained() {
-        return innerModel.isTrained();
+        return trained;
     }
     
     @Override
     public String getAlgorithmName() {
-        return "XGBoost (LinearRegression Fallback)";
+        return "Polynomial Regression (degree " + degree + ")";
+    }
+    
+    /**
+     * Get the model weights (for analysis/debugging).
+     * 
+     * @return weight matrix
+     */
+    public SimpleMatrix getWeights() {
+        return weights;
     }
     
     /**
@@ -107,38 +270,42 @@ public class XGBoostModel implements MLModel {
     }
     
     /**
-     * Set number of trees (parameter stored but not used in linear regression).
+     * Get polynomial degree.
      * 
-     * @param numTrees number of trees
+     * @return polynomial degree
      */
-    public void setNumTrees(int numTrees) {
-        this.numTrees = numTrees;
+    public int getDegree() {
+        return degree;
     }
     
     /**
-     * Set maximum tree depth (parameter stored but not used in linear regression).
+     * Get regularization parameter lambda.
      * 
-     * @param maxDepth maximum depth
+     * @return lambda
      */
-    public void setMaxDepth(int maxDepth) {
-        this.maxDepth = maxDepth;
+    public double getLambda() {
+        return lambda;
     }
     
     /**
-     * Set learning rate (parameter stored but not used in linear regression).
+     * Get number of original features.
      * 
-     * @param shrinkage learning rate
+     * @return number of original features
      */
-    public void setShrinkage(double shrinkage) {
-        this.shrinkage = shrinkage;
+    public int getNumOriginalFeatures() {
+        return numOriginalFeatures;
     }
     
     /**
-     * Set subsampling ratio (parameter stored but not used in linear regression).
+     * Get number of polynomial features (including bias).
      * 
-     * @param subsample subsampling ratio
+     * @return number of polynomial features
      */
-    public void setSubsample(double subsample) {
-        this.subsample = subsample;
+    public int getNumPolynomialFeatures() {
+        if (weights == null) {
+            return 0;
+        }
+        return weights.getNumRows();
     }
 }
+

@@ -12,14 +12,23 @@ set CLOUDSIM_JAR=modules\cloudsim\target\cloudsim-4.0.jar
 set OPTIMIZATION_JAR=modules\optimization\target\optimization-4.0.jar
 set MAVEN_REPO=%USERPROFILE%\.m2\repository
 set COMMONS_MATH=%MAVEN_REPO%\org\apache\commons\commons-math3\3.3\commons-math3-3.3.jar
+
+REM EJML libraries (required for Polynomial Regression model)
+set EJML_ALL=%MAVEN_REPO%\org\ejml\ejml-all\0.43.1\ejml-all-0.43.1.jar
 set EJML_DDENSE=%MAVEN_REPO%\org\ejml\ejml-ddense\0.43.1\ejml-ddense-0.43.1.jar
 set EJML_CORE=%MAVEN_REPO%\org\ejml\ejml-core\0.43.1\ejml-core-0.43.1.jar
 set EJML_SIMPLE=%MAVEN_REPO%\org\ejml\ejml-simple\0.43.1\ejml-simple-0.43.1.jar
 set EJML_FDENSE=%MAVEN_REPO%\org\ejml\ejml-fdense\0.43.1\ejml-fdense-0.43.1.jar
+set EJML_DSPARSE=%MAVEN_REPO%\org\ejml\ejml-dsparse\0.43.1\ejml-dsparse-0.43.1.jar
+set EJML_FSPARSE=%MAVEN_REPO%\org\ejml\ejml-fsparse\0.43.1\ejml-fsparse-0.43.1.jar
+set EJML_CDENSE=%MAVEN_REPO%\org\ejml\ejml-cdense\0.43.1\ejml-cdense-0.43.1.jar
+set EJML_ZDENSE=%MAVEN_REPO%\org\ejml\ejml-zdense\0.43.1\ejml-zdense-0.43.1.jar
+
+REM Smile ML libraries (optional, for future enhancements)
 set SMILE_CORE=%MAVEN_REPO%\com\github\haifengl\smile-core\2.6.0\smile-core-2.6.0.jar
 set SMILE_MATH=%MAVEN_REPO%\com\github\haifengl\smile-math\2.6.0\smile-math-2.6.0.jar
 
-set CLASSPATH=%CLOUDSIM_JAR%;%OPTIMIZATION_JAR%;%COMMONS_MATH%;%EJML_DDENSE%;%EJML_CORE%;%EJML_SIMPLE%;%EJML_FDENSE%;%SMILE_CORE%;%SMILE_MATH%
+set CLASSPATH=%CLOUDSIM_JAR%;%OPTIMIZATION_JAR%;%COMMONS_MATH%;%EJML_ALL%;%EJML_DDENSE%;%EJML_CORE%;%EJML_SIMPLE%;%EJML_FDENSE%;%EJML_DSPARSE%;%EJML_FSPARSE%;%EJML_CDENSE%;%EJML_ZDENSE%;%SMILE_CORE%;%SMILE_MATH%
 
 REM Check if JARs exist
 if not exist "%CLOUDSIM_JAR%" (
@@ -44,10 +53,10 @@ echo 1. Run Test Simulation (simulation.Test)
 echo 2. Run Simple Simulation with FCFS
 echo 3. Run Simple Simulation with SJF
 echo 4. Run Simple Simulation with SJF-LN (ML Linear Regression)
-echo 5. Run Simple Simulation with SJF-XGB (ML Ensemble)
+echo 5. Run Simple Simulation with SJF-XGB (ML Polynomial Regression)
 echo 6. Run Custom Simulation (specify parameters)
 echo 7. Generate Training Dataset
-echo 8. Train ML Models
+echo 8. Train ML Models (Linear + Polynomial)
 echo 9. Run Benchmark (Compare all algorithms)
 echo 0. Exit
 echo.
@@ -99,7 +108,7 @@ goto end
 
 :sjfxgb
 echo.
-echo Running Simulation with SJF-XGB (ML Ensemble)...
+echo Running Simulation with SJF-XGB (Polynomial Regression)...
 echo ================================================
 java -cp "%CLASSPATH%" simulation.Simulation 0 100 4
 goto end
@@ -119,7 +128,7 @@ echo Broker Type:
 echo   0 - FCFS (First-Come-First-Served)
 echo   1 - SJF (Shortest Job First)
 echo   3 - SJF-LN (with Linear Regression)
-echo   4 - SJF-XGB (with ML Ensemble)
+echo   4 - SJF-XGB (with Polynomial Regression)
 set /p broker_type="Enter broker type: "
 echo.
 echo Running Custom Simulation...

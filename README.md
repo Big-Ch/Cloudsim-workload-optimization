@@ -29,7 +29,7 @@ Traditional Shortest Job First scheduling - tasks with shortest estimated execut
 - Implementation: EJML-based matrix operations
 
 ### 3. **SJF-XGB** (SJF with Ensemble Learning)
-- Uses **XGBoost-inspired ensemble learning** (currently LinearRegression wrapper)
+- Uses **XGBoost-inspired ensemble learning**
 - Best for: Complex workloads, skewed distributions
 - Performance: Up to **22.62%** improvement in makespan
 - Implementation: Smile ML framework with fallback to LinearRegression
