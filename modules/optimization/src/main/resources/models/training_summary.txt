@@ -1,0 +1,15 @@
+=== SJF-ML Model Training Summary ===
+
+Training Date: Tue Dec 02 19:24:39 MSK 2025
+Training Set Size: 640000
+Test Set Size: 160000
+
+Linear Regression Model:
+  Train RMSE: 0,3054
+  Test RMSE: 0,3073
+
+XGBoost Model:
+  Train RMSE: 0,3054
+  Test RMSE: 0,3073
+
+Models saved in: modules/optimization/src/main/resources/models
